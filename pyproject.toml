@@ -1,0 +1,25 @@
+[project]
+name = "voice-agent"
+version = "0.1.0"
+description = "生成并分析 440Hz 正弦波 WAV 音频的示例项目"
+readme = "README.md"
+authors = [
+    { name = "feifeigd", email = "feifeigd@21cn.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2.5.5",
+    "soundfile>=0.14.0",
+]
+
+[project.scripts]
+# uv run voice-agent
+voice-agent = "voice_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# python 目录做完python的源码目录
+module-root = "python"
