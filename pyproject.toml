@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "funasr>=1.4.29",
     "kaldi-native-fbank>=1.1.0",
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "soundfile>=0.14.0",
     "torch>=2.15.0",
