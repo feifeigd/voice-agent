@@ -1,11 +1,9 @@
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
-
-constexpr int EXEC_SUCCESS = 0;
-constexpr int EXEC_FAILED = 1;
 
 uint32_t read_u32(std::istream& in) {
     unsigned char b[4]{};
@@ -47,7 +45,7 @@ int main(int argc, char* argv[]) {
         std::ifstream file{path, std::ios::binary};
         if(!file){
             std::cerr << "Cannot open: " << path << '\n';
-            return EXEC_FAILED;
+            return EXIT_FAILURE;
         }
 
         if (read_id(file) != "RIFF") {
@@ -129,7 +127,8 @@ int main(int argc, char* argv[]) {
             << "Bits per sample: " << bits_per_sample << '\n'
             << "PCM data size: " << data_size << " bytes\n";
 
-        if (audio_format == 1 && channels > 0 && sample_rate > 0 && bits_per_sample > 0 ) {
+        if (audio_format == 1 // PCM 格式
+            && channels > 0 && sample_rate > 0 && bits_per_sample > 0 ) {
             const double bytes_per_frame = channels * (bits_per_sample / 8.);
             const double duration = data_size / (sample_rate * bytes_per_frame);
 
@@ -137,8 +136,8 @@ int main(int argc, char* argv[]) {
         }
     } catch(std::exception const& e) {
         std::cerr << "Error: " << e.what() << std::endl;
-        return EXEC_FAILED;
+        return EXIT_FAILURE;
     }
 
-    return EXEC_SUCCESS;
+    return EXIT_SUCCESS;
 }
