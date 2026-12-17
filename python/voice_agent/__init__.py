@@ -1,8 +1,9 @@
-"""voice-agent: 生成并分析 440Hz 正弦波 WAV 音频的示例。"""
+"""voice-agent: 生成并分析正弦波 WAV 音频的示例。"""
 
 from .audio_demo import analyze_audio, generate_audio
+from .sf import load_audio
 
-__all__ = ["generate_audio", "analyze_audio", "main"]
+__all__ = ["generate_audio", "analyze_audio", "load_audio", "main"]
 
 
 def main() -> None:

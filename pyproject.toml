@@ -1,7 +1,7 @@
 [project]
 name = "voice-agent"
 version = "0.1.0"
-description = "生成并分析 440Hz 正弦波 WAV 音频的示例项目"
+description = "生成并分析正弦波 WAV 音频的示例项目"
 readme = "README.md"
 authors = [
     { name = "feifeigd", email = "feifeigd@21cn.com" }

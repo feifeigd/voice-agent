@@ -11,12 +11,12 @@ SAMPLE_RATE = 16000
 CHANNELS = 1
 SAMPLE_WIDTH = 2 # 16 bit = 2 bytes
 DURATION = 3 # 3秒音频
-FREQUENCY = 440 # 440Hz 正弦波
+FREQUENCY = 1000 # 正弦波频率（Hz）
 
 OUTPUT = Path('data/test.wav')
 
 def generate_audio():
-    '''生成440Hz 正弦波 PCM 音频'''
+    '''生成正弦波 PCM 音频'''
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
 
     samples = []
