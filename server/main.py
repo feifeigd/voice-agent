@@ -1,14 +1,20 @@
 
 import asyncio
-from contextlib import asynccontextmanager
 import io
 import json
 import time
+from contextlib import asynccontextmanager
 
 import numpy as np
 import soundfile as sf
-
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    File,
+    HTTPException,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from starlette.websockets import WebSocketDisconnected
 
 from .asr_engine import asr_engine
@@ -138,6 +144,13 @@ async def ws_asr(websocket: WebSocket):
     total_bytes = 0
 
     try:
+        await websocket.send_json({
+            "type": "ready",
+            "sample_rate": SAMPLE_RATE,
+            "channels": 1,
+            "format": "s16le",
+        })
+
         while True:
             message = await websocket.receive()
 
@@ -151,7 +164,12 @@ async def ws_asr(websocket: WebSocket):
                     recording = False
                     chunks.clear()
                     total_bytes = 0
-                    await websocket.send_text('Audio too long, session reset.')
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": "Audio duration exceeds limit",
+                    })
+                    await websocket.close(code=1009)
+                    return
                 else:
                     chunks.append(data)
                 continue
@@ -163,6 +181,10 @@ async def ws_asr(websocket: WebSocket):
             try:
                 control = json.loads(text)
             except json.JSONDecodeError:
+                await websocket.send_json({
+                        "type": "error",
+                        "message": "Invalid JSON command",
+                    })
                 continue
 
             msg_type = control.get('type')
@@ -171,7 +193,9 @@ async def ws_asr(websocket: WebSocket):
                 recording = True
                 chunks = []
                 total_bytes = 0
-                await websocket.send_text('Recording started.')
+                await websocket.send_json({
+                        "type": "started"
+                    })
 
             elif msg_type == 'end':
                 recording = False
@@ -190,12 +214,29 @@ async def ws_asr(websocket: WebSocket):
                     await websocket.send_text(f'ASR error: {e}')
                     continue
 
-                await websocket.send_text(result)
+                duration = (
+                        len(audio) / SAMPLE_RATE
+                    )
+                
+                await websocket.send_json({
+                        "type": "result",
+                        "text": result,
+                        "duration": round(duration, 3),
+                    })
 
     except (WebSocketDisconnect, WebSocketDisconnected):
         pass
+    except Exception as e:
+        print("WebSocket error:", e)
+
+        try:
+            await websocket.send_json({
+                "type": "error",
+                "message": str(e),
+            })
+        except Exception:
+            pass
 
 
-# uvicorn server.main:app \
-#   --host 0.0.0.0 \
-#   --port 8000
+
+# uv run uvicorn server.main:app --host 0.0.0.0 --port 8000

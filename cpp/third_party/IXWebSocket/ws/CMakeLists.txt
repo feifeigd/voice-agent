@@ -3,7 +3,7 @@
 # Copyright (c) 2019 Machine Zone, Inc. All rights reserved.
 #
 
-cmake_minimum_required (VERSION 3.4.1)
+cmake_minimum_required (VERSION 3.15)
 project (ws)
 
 # There's -Weverything too for clang

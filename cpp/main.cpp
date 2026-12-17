@@ -16,6 +16,7 @@
 
 #include <ixwebsocket/IXNetSystem.h>
 #include <ixwebsocket/IXWebSocket.h>
+#include <nlohmann/json.hpp>
 
 
 constexpr ma_uint32 SAMPLE_RATE = 16000; // 采样率
@@ -95,23 +96,67 @@ int main()
 
     webSocket.setUrl(serverUrl);
 
-    // 接收服务端消息
+    // 接收服务端消息（服务端发来结构化 JSON）
     webSocket.setOnMessageCallback(
         [](const ix::WebSocketMessagePtr& msg)
         {
             if (msg->type == ix::WebSocketMessageType::Message)
             {
-                std::cout
-                    << "\n[Server] "
-                    << msg->str
-                    << std::endl;
+                // 解析失败时不抛异常，交给后面的兜底分支原样打印
+                auto data = nlohmann::json::parse(
+                    msg->str, nullptr, false
+                );
+
+                if (data.is_discarded())
+                {
+                    std::cout << "\n[Server] "
+                              << msg->str << std::endl;
+                    return;
+                }
+
+                const std::string type =
+                    data.value("type", std::string());
+
+                if (type == "ready")
+                {
+                    std::cout << "[Server ready] "
+                              << data.value("sample_rate", 0)
+                              << " Hz, "
+                              << data.value("channels", 0)
+                              << " ch, "
+                              << data.value("format", std::string())
+                              << std::endl;
+                }
+                else if (type == "started")
+                {
+                    std::cout << "[Server] Recording started."
+                              << std::endl;
+                }
+                else if (type == "result")
+                {
+                    std::cout << "\n[识别结果] "
+                              << data.value("text", std::string())
+                              << "  ("
+                              << data.value("duration", 0.0)
+                              << "s)" << std::endl;
+                }
+                else if (type == "error")
+                {
+                    std::cerr << "[Server error] "
+                              << data.value("message", std::string())
+                              << std::endl;
+                }
+                else
+                {
+                    std::cout << "\n[Server] "
+                              << msg->str << std::endl;
+                }
             }
             else if (msg->type == ix::WebSocketMessageType::Error)
             {
-                std::cerr
-                    << "[WebSocket Error] "
-                    << msg->errorInfo.reason
-                    << std::endl;
+                std::cerr << "[WebSocket Error] "
+                          << msg->errorInfo.reason
+                          << std::endl;
             }
         }
     );

@@ -19,6 +19,7 @@ add_executable(voice_client
 )
 target_include_directories(voice_client PRIVATE
     third_party/miniaudio
+    third_party/IXWebSocket/third_party
 )
 
 target_link_libraries(voice_client PRIVATE
