@@ -33,6 +33,9 @@
 *.a
 *.lib
 
+# Vendored IXWebSocket 的预编译 zlib 库需要随源码提供（Windows 编译依赖）
+!cpp/third_party/IXWebSocket/**/*.lib
+
 # Executables
 *.exe
 *.out

@@ -1,11 +1,39 @@
 cmake_minimum_required(VERSION 3.15)
 
-project(wav_info LANGUAGES CXX)
+project(wav_info LANGUAGES C CXX)
 
 # 使用 C++23，禁用编译器扩展以保持可移植
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# 客户端连的是明文 ws://，关闭 IXWebSocket 的 TLS（否则需额外链接 OpenSSL/SChannel）
+set(USE_TLS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(
+    third_party/IXWebSocket
+    ${CMAKE_BINARY_DIR}/ixwebsocket
+)
+
+add_executable(voice_client
+    main.cpp
+)
+target_include_directories(voice_client PRIVATE
+    third_party/miniaudio
+)
+
+target_link_libraries(voice_client PRIVATE
+    ixwebsocket
+)
+
+if(WIN32)
+    target_link_libraries(voice_client PRIVATE
+        winmm
+        ole32
+        version
+        uuid
+        ws2_32
+    )
+endif()
 
 add_executable(wav_info wav_info.cpp)
 
