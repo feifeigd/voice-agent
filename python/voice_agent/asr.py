@@ -30,7 +30,7 @@ def transcribe(path: str | Path = DEFAULT_AUDIO) -> str:
     print("音频长度: %.2f 秒" % (len(audio) / sample_rate))
 
     model = AutoModel(
-        model="paraformer-zh",
+        model="paraformer-zh",  # 首次运行要从 ModelScope 下载约 990MB 的 paraformer-zh 模型
         device="cpu",
         disable_update=True,
     )
