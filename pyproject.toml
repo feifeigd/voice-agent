@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "edge-tts>=7.4.2",
     "fastapi>=0.168.2",
     "funasr>=1.4.29",
     "kaldi-native-fbank>=1.1.0",

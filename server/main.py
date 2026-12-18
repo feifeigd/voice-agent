@@ -5,6 +5,9 @@ import json
 import time
 from contextlib import asynccontextmanager
 
+import socket
+from pathlib import Path
+
 import numpy as np
 import soundfile as sf
 from fastapi import (
@@ -15,7 +18,11 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocketDisconnected
+
+import edge_tts
 
 from .asr_engine import asr_engine
 
@@ -43,12 +50,23 @@ app = FastAPI(
 )
 
 
+# 网页静态资源目录（项目根 web/），让手机访问同一 HTTPS 端口即可
+WEB_DIR = Path(__file__).resolve().parents[1] / 'web'
+
+
 @app.get('/')
 def index():
+    index_file = WEB_DIR / 'index.html'
+    if index_file.is_file():
+        return FileResponse(index_file)
     return {
         'server': 'voice-agent-asr',
         'version': '1.0.0',
     }
+
+
+# 挂载静态文件（app.js 等），需在具体 API 路由之后定义
+app.mount('/static', StaticFiles(directory=WEB_DIR), name='static')
 
 
 @app.get('/health')
@@ -57,6 +75,69 @@ def health():
         'status': 'ok',
         'model_loaded': asr_engine.model is not None,
     }
+
+
+def _lan_ip():
+    """获取本机局域网 IPv4（UDP connect 不真正发包，只用来选路由网卡）。"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(('8.8.8.8', 80))
+        return s.getsockname()[0]
+    except OSError:
+        return '127.0.0.1'
+    finally:
+        s.close()
+
+
+@app.get('/lan-info')
+def lan_info():
+    """供页面生成手机扫码用的二维码：局域网地址 + HTTPS 端口。"""
+    return {
+        'lan_ip': _lan_ip(),
+        'https_port': 8443,
+    }
+
+
+# 服务端 TTS：浏览器不支持 speechSynthesis 时的兜底（微信内置浏览器等）
+# edge-tts 调用微软在线语音，合成 MP3 后由前端 <audio> 播放，不依赖浏览器 API。
+DEFAULT_TTS_VOICE = 'zh-CN-XiaoxiaoNeural'
+MAX_TTS_CHARS = 1000
+
+
+@app.post('/tts')
+async def tts(payload: dict):
+    """把文字合成为 MP3 音频流。payload: {"text": "...", "voice": "可选"}"""
+    text = (payload.get('text') or '').strip()
+    if not text:
+        raise HTTPException(status_code=400, detail='Empty text')
+    if len(text) > MAX_TTS_CHARS:
+        raise HTTPException(status_code=413, detail='Text too long')
+
+    voice = payload.get('voice') or DEFAULT_TTS_VOICE
+    try:
+        communicate = edge_tts.Communicate(text, voice)
+        chunks = bytearray()
+        async for item in communicate.stream():
+            if item['type'] == 'audio':
+                chunks.extend(item['data'])
+        if not chunks:
+            raise RuntimeError('No audio data returned')
+        return Response(content=bytes(chunks), media_type='audio/mpeg')
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f'TTS failed: {e}')
+
+
+@app.get('/tts/voices')
+async def tts_voices():
+    """列出可用的中文语音，供前端下拉框展示。"""
+    try:
+        voices = await edge_tts.list_voices()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f'Cannot list voices: {e}')
+    return [
+        {'name': v['ShortName'], 'gender': v['Gender'], 'locale': v['Locale']}
+        for v in voices if str(v['Locale']).lower().startswith('zh')
+    ]
 
 
 @app.post('/asr')

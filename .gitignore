@@ -79,3 +79,7 @@ dist/
 
 # WorkBuddy workspace data
 .workbuddy/
+
+# 本地 HTTPS 自签证书（局域网手机测试用，含私钥，勿入库）
+certs/
+*.pem

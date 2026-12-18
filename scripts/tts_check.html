@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>语音合成环境自检</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; line-height: 1.7; }
+  h1 { font-size: 20px; }
+  #log { background: #111; color: #0f0; padding: 12px; border-radius: 6px; min-height: 120px;
+         font-family: Consolas, monospace; font-size: 13px; white-space: pre-wrap; }
+  button, select, input { font-size: 15px; padding: 6px 10px; margin: 4px 4px 4px 0; }
+  .ok { color: #0f0; } .bad { color: #ff6b6b; }
+</style>
+</head>
+<body>
+<h1>语音合成（TTS）环境自检</h1>
+<p>这个页面<strong>不经过服务器、不经过内嵌预览</strong>，直接用系统浏览器打开，用来判断是你的环境还是网页代码的问题。</p>
+
+<div>
+  <label>语音：</label>
+  <select id="voice"></select>
+  <button id="speak">朗读一句话</button>
+  <button id="defaultSpeak">用默认中文语音朗读</button>
+</div>
+<p><label><input type="checkbox" id="onlyUsable" checked> 只显示本地可用语音（推荐，隐藏网络语音）</label></p>
+<p>文本内容：<input id="text" size="50" value="你好，我正在学习使用 Python 开发语音人工智能助手。"></p>
+
+<h3>检测日志</h3>
+<div id="log"></div>
+
+<script>
+const logEl = document.getElementById('log');
+const voiceSel = document.getElementById('voice');
+const onlyUsableEl = document.getElementById('onlyUsable');
+function log(msg, cls) {
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = '[' + new Date().toLocaleTimeString('zh-CN', {hour12:false}) + '] ' + msg;
+  logEl.appendChild(line);
+}
+
+log('浏览器：' + navigator.userAgent);
+log('是否支持 speechSynthesis：' + ('speechSynthesis' in window));
+
+let allVoices = [];   // 浏览器返回的完整列表
+let voices = [];     // 当前筛选后用于显示/朗读的列表
+function loadVoices() {
+  allVoices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const onlyUsable = onlyUsableEl.checked;
+  // “可用”= 本地语音：网络语音需联网、在这个环境里最容易 synthesis-failed，默认隐藏
+  voices = allVoices.filter(v => !onlyUsable || v.localService);
+  // 中文排在前面，方便直接选
+  voices.sort((a, b) => {
+    const az = /zh|cmn/i.test(a.lang) ? 0 : 1;
+    const bz = /zh|cmn/i.test(b.lang) ? 0 : 1;
+    return az - bz;
+  });
+  log('getVoices() 共返回 ' + allVoices.length + ' 个，其中本地可用 ' +
+      allVoices.filter(v => v.localService).length + ' 个；当前显示 ' + voices.length + ' 个：');
+  voiceSel.innerHTML = '';
+  voices.forEach((v, i) => {
+    log('  [' + i + '] ' + v.name + ' (' + v.lang + ')' + (v.localService ? ' [本地]' : ' [网络]'));
+    const o = document.createElement('option');
+    o.value = String(i);
+    o.textContent = v.name + ' (' + v.lang + ')';
+    voiceSel.appendChild(o);
+  });
+  if (!voices.length) {
+    log(onlyUsable ? '⚠ 没有本地语音：可取消勾选“只显示本地可用语音”看全部，或在系统设置里安装语音包' :
+        '⚠ 一个语音都没有：系统/浏览器未提供可用语音包', 'bad');
+  }
+}
+if ('speechSynthesis' in window) {
+  loadVoices();
+  speechSynthesis.onvoiceschanged = () => { log('触发 voiceschanged 事件，重新加载列表'); loadVoices(); };
+}
+onlyUsableEl.addEventListener('change', loadVoices);
+
+function doSpeak(voice) {
+  const text = document.getElementById('text').value.trim() || '你好，这是语音测试。';
+  log('开始朗读：' + text);
+  try {
+    speechSynthesis.cancel();
+    setTimeout(() => {
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) { u.voice = voice; u.lang = voice.lang; log('指定语音：' + voice.name); }
+      else { u.lang = 'zh-CN'; log('未指定语音，lang=zh-CN，由系统选择'); }
+      u.rate = 1; u.pitch = 1;
+      u.onstart = () => log('✔ onstart：朗读已开始', 'ok');
+      u.onend   = () => log('✔ onend：朗读正常结束', 'ok');
+      u.onerror = (e) => log('✘ onerror：' + e.error, 'bad');
+      speechSynthesis.speak(u);
+      log('已调用 speak()，等待事件…');
+    }, 200);
+  } catch (err) {
+    log('✘ 调用异常：' + err.message, 'bad');
+  }
+}
+
+document.getElementById('speak').addEventListener('click', () => {
+  const v = voices[Number(voiceSel.value)];
+  doSpeak(v || null);
+});
+document.getElementById('defaultSpeak').addEventListener('click', () => doSpeak(null));
+</script>
+</body>
+</html>

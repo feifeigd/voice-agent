@@ -36,6 +36,35 @@
   .result .meta { font-size: 12px; opacity: .6; }
   #rounds { margin-top: 20px; }
   code { background: #8882; padding: 1px 5px; border-radius: 4px; }
+  .qr-card {
+    margin: 0 0 24px; padding: 16px; border: 1px solid #8883;
+    border-radius: 12px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+  }
+  .qr-card #qrcode { background: #fff; padding: 8px; border-radius: 8px; line-height: 0; }
+  .qr-card .qr-info { flex: 1; min-width: 200px; }
+  .qr-card .qr-url { font-size: 15px; word-break: break-all; margin: 4px 0; }
+  .qr-card .qr-tip { font-size: 13px; opacity: .7; }
+  .tts-card {
+    margin: 0 0 24px; padding: 16px; border: 1px solid #8883; border-radius: 12px;
+  }
+  .tts-card h2 { font-size: 16px; margin: 0 0 10px; }
+  .tts-card textarea {
+    width: 100%; box-sizing: border-box; font: inherit; padding: 10px;
+    border-radius: 8px; border: 1px solid #8886; resize: vertical; min-height: 72px;
+  }
+  .tts-card label { font-size: 14px; opacity: .8; white-space: nowrap; }
+  .tts-card select {
+    font: inherit; font-size: 14px; padding: 8px 30px 8px 12px;
+    min-width: 220px; max-width: 100%;
+    border: 1px solid #8886; border-radius: 8px; background: #8882;
+    color: inherit; cursor: pointer;
+  }
+  .tts-card select:hover { border-color: #2563eb88; }
+  .tts-card select:focus { outline: 2px solid #2563eb88; outline-offset: 1px; }
+  .tts-card input[type=range] { font: inherit; accent-color: #2563eb; cursor: pointer; }
+  /* 固定按钮宽度，避免“朗读 / 朗读中…”文字长短变化挤动同一行的控件 */
+  .tts-card #btnSpeak { min-width: 96px; }
+  .speaking { color: #2563eb; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -45,9 +74,18 @@
     <code>/ws/asr</code>，识别结果实时回显。可连续多轮。
   </p>
 
+  <div class="qr-card">
+    <div id="qrcode"></div>
+    <div class="qr-info">
+      <strong>手机扫码测试</strong>
+      <div class="qr-url" id="qrUrl">获取局域网地址中…</div>
+      <div class="qr-tip">手机与电脑连同一 WiFi，扫码后在浏览器打开；<br>自签证书警告点“继续/信任”，并允许麦克风权限。</div>
+    </div>
+  </div>
+
   <div class="row">
     <label for="serverUrl">服务地址：</label>
-    <input id="serverUrl" type="text" value="ws://127.0.0.1:8000/ws/asr"
+    <input id="serverUrl" type="text" value="ws://127.0.0.1:8001/ws/asr"
            style="flex:1; min-width:240px; font:inherit; padding:8px; border-radius:8px; border:1px solid #8886;">
   </div>
 
@@ -58,9 +96,36 @@
     <span id="status"><span class="dot"></span>未连接</span>
   </div>
 
+  <div class="row">
+    <label for="level">输入电平：</label>
+    <div style="flex:1; min-width:180px; background:#8883; border-radius:6px; height:12px; overflow:hidden;">
+      <div id="level" style="height:100%; width:0%; background:#16a34a; transition:width .08s linear;"></div>
+    </div>
+    <span id="levelVal" style="font-size:12px; opacity:.7; min-width:44px;">0.000</span>
+  </div>
+
+  <div class="tts-card">
+    <h2>文字朗读（TTS）</h2>
+    <textarea id="ttsText" placeholder="输入任意文字，点“朗读”即可用系统语音读出…">你好，我正在学习使用 Python 开发语音人工智能助手。</textarea>
+    <div class="row">
+      <button id="btnSpeak" class="primary">朗读</button>
+      <button id="btnStopSpeak" disabled>停止</button>
+    </div>
+    <div class="row">
+      <label for="ttsVoice">声音：</label>
+      <select id="ttsVoice"><option value="__default__">系统默认（推荐）</option></select>
+    </div>
+    <div class="row">
+      <label for="ttsRate">语速：</label>
+      <input id="ttsRate" type="range" min="0.5" max="2" step="0.1" value="1">
+      <span id="ttsRateVal" style="font-size:12px; opacity:.7;">1.0×</span>
+    </div>
+  </div>
+
   <div id="log" aria-live="polite"></div>
   <div id="rounds"></div>
 
-  <script src="app.js"></script>
+  <script src="/static/qrcode.js"></script>
+  <script src="/static/app.js"></script>
 </body>
 </html>
