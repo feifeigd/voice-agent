@@ -1,13 +1,21 @@
 # voice-agent
 
-一个实时语音助手示例：C++ 客户端采集麦克风 PCM，通过 WebSocket 推流给 Python (FastAPI + FunASR) 服务端做流式中文语音识别，结果实时回传显示。另附 Python 侧的音频生成/分析/特征示例。
+一个实时语音助手示例：麦克风采集 16kHz 单声道 PCM，经 WebSocket 推流给 Python (FastAPI + FunASR) 服务端做中文语音识别，结果实时回显。同时提供**网页/手机端**采集与**文字朗读（TTS）**。
+
+## 能力概览
+
+- **识别（ASR）**：FunASR `paraformer-zh`，支持 C++ 客户端、网页、手机三种采集端
+- **朗读（TTS）**：浏览器本地语音优先，浏览器不支持或失败时自动降级到服务端 `edge-tts` 合成
+- **局域网手机测试**：单端口 HTTPS + 页面二维码，手机扫码即用（含微信内置浏览器）
 
 ## 架构
 
 ```
-C++ 麦克风 (miniaudio)  --ws://127.0.0.1:8000/ws/asr-->  FastAPI 服务端
-   16kHz/单声道/s16le 分块推送                              FunASR paraformer-zh 识别
-                                                         <-- JSON 识别结果 --
+C++ 客户端 (miniaudio)   ─┐
+网页/手机 (AudioWorklet) ─┼─ ws(s)://<host>/ws/asr ─→ FastAPI 服务端
+   16kHz / 单声道 / s16le   │        二进制 PCM 分块        FunASR 识别
+                          │     ←── JSON 识别结果 ───
+                          └─ POST /tts ─→ edge-tts 合成 MP3（TTS 兜底）
 ```
 
 第三方库（已 vendored 在 `cpp/third_party/`）：
@@ -20,24 +28,68 @@ C++ 麦克风 (miniaudio)  --ws://127.0.0.1:8000/ws/asr-->  FastAPI 服务端
 - Python >= 3.13，用 [uv](https://docs.astral.sh/uv/) 管理依赖
 - 首次识别会从 ModelScope 下载 paraformer-zh 模型（约 990MB），之后走本地缓存
 - C++ 端需要 CMake 与 MSVC（Windows）/ GCC、Clang（Linux、macOS）
+- 服务端 TTS 使用 `edge-tts`（微软在线语音），**需要服务器能联网**
+- 局域网 HTTPS 需要 OpenSSL（用于生成自签证书）
 
-## 启动服务端
+## 启动服务端（推荐：一键 HTTPS）
 
 ```bash
 uv sync
+uv run python scripts/start_server.py
+```
+
+该脚本会：
+
+1. 自动探测本机局域网 IP
+2. 按当前 IP 检查/自动重签自签证书（`certs/`，SAN 含 `localhost`、`127.0.0.1` 与局域网 IP），换网络无需手工处理
+3. 启动 HTTPS 服务并打印访问地址
+
+默认端口 `8443`，可用 `--port` 修改；`--http` 切换为本地 HTTP 调试（无证书）。
+
+```
+HTTPS 本机:   https://127.0.0.1:8443/
+HTTPS 局域网: https://192.168.3.48:8443/    ← 手机扫页面二维码即可
+```
+
+> 自签证书首次访问会有安全警告，选择「继续访问」即可。手机用**系统浏览器**打开体验最好；微信内置浏览器没有 `speechSynthesis`，TTS 会自动走服务端合成。
+> `certs/` 含私钥，已在 `.gitignore` 中排除，不要入库。
+
+也可手动启动（HTTP 8000）：
+
+```bash
 uv run uvicorn server.main:app --host 0.0.0.0 --port 8000
 ```
 
-服务端接口：
+## 服务端接口
 
-- `GET /health`：健康检查与模型加载状态
-- `POST /asr`：上传整段 WAV 文件识别（非流式，需 16kHz）
-- `WS /ws/asr`：流式识别，协议如下
-  - 连接后服务端发 `{"type":"ready","sample_rate":16000,"channels":1,"format":"s16le"}`
-  - 客户端发 `{"type":"start"}` 开始会话
-  - 客户端连续发二进制帧（s16le PCM 分块）
-  - 客户端发 `{"type":"end"}` 结束
-  - 服务端回 `{"type":"result","text":"...","duration":0.0}`
+| 接口 | 说明 |
+|---|---|
+| `GET /` | 返回 `web/index.html` 页面 |
+| `GET /static/*` | 网页静态资源（app.js、qrcode.js） |
+| `GET /health` | 健康检查与模型加载状态 |
+| `GET /lan-info` | 返回局域网 IP 与 HTTPS 端口，供页面生成二维码 |
+| `POST /asr` | 上传整段 WAV 识别（非流式，需 16kHz 单声道） |
+| `POST /tts` | 文本合成 MP3，body `{"text":"...","voice":"可选"}`，默认 `zh-CN-XiaoxiaoNeural`，上限 1000 字 |
+| `GET /tts/voices` | 列出可用中文语音 |
+| `WS /ws/asr` | 流式识别，协议见下 |
+
+`WS /ws/asr` 协议：
+
+- 连接后服务端发 `{"type":"ready","sample_rate":16000,"channels":1,"format":"s16le"}`
+- 客户端发 `{"type":"start"}` 开始会话
+- 客户端连续发二进制帧（s16le PCM 分块，单次会话上限 60 秒）
+- 客户端发 `{"type":"end"}` 结束
+- 服务端回 `{"type":"result","text":"...","duration":0.0}`，可继续下一轮
+
+## 网页 / 手机端
+
+打开 `https://<局域网IP>:8443/`（页面上有二维码可扫）。
+
+- **识别**：点「连接服务」→「开始录音」，对着设备说话，点「停止并识别」后回显结果，支持连续多轮。麦克风必须走 HTTPS 或 localhost，否则浏览器不给权限。
+- **朗读**：在「文字朗读」卡片输入文字，点「朗读」。语音下拉框默认只列本地可用语音，并有「系统默认（推荐）」兜底项。
+  - 浏览器有 `speechSynthesis` → 用本地语音
+  - 浏览器没有该 API（微信/部分安卓 WebView）或朗读失败 → 自动切到服务端 `/tts` 合成后用 `<audio>` 播放
+- **语音环境自检**：双击 `scripts/tts_check.html` 用系统浏览器打开，可列出 `getVoices()` 结果并单独测试朗读，用来区分「环境限制」和「代码问题」。
 
 ## 编译并运行 C++ 客户端
 
@@ -53,18 +105,25 @@ cmake --build cpp/build
 ./cpp/build/voice_client
 ```
 
-运行后对着麦克风说话，按 Enter 结束录音，识别结果会打印在终端。`wav_info` 是读取 WAV 元数据的小工具，同样在 `cpp/` 下。
+运行后连续多轮对话：每轮按 Enter 结束录音，识别结果打印在终端后输入 `y` 继续、`n` 退出。`wav_info` 是读取 WAV 元数据的小工具，同样在 `cpp/` 下。
+
+> **注意端口**：C++ 客户端地址写死为 `ws://127.0.0.1:8000/ws/asr`，而一键脚本启动的是 HTTPS `8443`，两者不同。若要用 C++ 客户端，另起一个 HTTP 服务即可：
+> ```bash
+> uv run python scripts/start_server.py --http --port 8000
+> ```
+
+VS Code 中 F5 可选 `Debug ASR server`（先启动）、`Debug voice_client` 等配置。
 
 ## Python 示例
 
 源码位于 `python/voice_agent/`（uv 的源码根目录已配置为 `python/`）：
 
 ```bash
-uv run voice-agent            # 生成并分析正弦波 WAV
-python -m voice_agent.sf      # 用 soundfile 读取音频为 float32
-python -m voice_agent.asr     # 识别 data/hello.wav
-python -m voice_agent.mel_demo    # mel 频谱
-python -m voice_agent.cif_demo    # CIF 示例
+uv run voice-agent              # 生成并分析正弦波 WAV
+python -m voice_agent.sf        # 用 soundfile 读取音频为 float32
+python -m voice_agent.asr       # 识别 data/hello.wav
+python -m voice_agent.mel_demo # mel 频谱
+python -m voice_agent.cif_demo # CIF 示例
 ```
 
-生成的数据文件在 `data/`（不纳入版本库）。
+生成的数据文件在 `data/`（已在 `.gitignore` 中排除，不纳入版本库）。
