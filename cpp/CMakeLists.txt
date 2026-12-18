@@ -6,8 +6,13 @@ project(wav_info LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-# 客户端连的是明文 ws://，关闭 IXWebSocket 的 TLS（否则需额外链接 OpenSSL/SChannel）
-set(USE_TLS OFF CACHE BOOL "" FORCE)
+# 默认连明文 ws://，关闭 TLS 以避免额外链接 TLS 后端库。
+# 这里不带 FORCE，命令行 -DUSE_TLS=ON 才能生效。
+# 如需 wss://（连一键脚本的 HTTPS 服务）：
+#   cmake -S cpp -B cpp/build -A x64 -DUSE_TLS=ON -DUSE_MBED_TLS=ON
+# Windows 上 IXWebSocket 默认 mbedTLS(find_package(MbedTLS REQUIRED))，
+# 若已装 OpenSSL 也可改用 -DUSE_TLS=ON -DUSE_OPEN_SSL=ON
+set(USE_TLS OFF CACHE BOOL "Enable TLS (wss://) support")
 # 不需要 permessage-deflate 压缩（否则要求系统安装 zlib）
 set(USE_ZLIB OFF CACHE BOOL "" FORCE)
 # 不构建 IXWebSocket 自带的示例程序与测试

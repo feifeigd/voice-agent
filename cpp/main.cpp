@@ -100,7 +100,7 @@ void audio_callback(
 }
 
 
-int main()
+int main(int argc, char* argv[])
 {
 #ifdef _WIN32
     // 服务端回传的识别结果是 UTF-8；把控制台输出切到 UTF-8，
@@ -111,8 +111,20 @@ int main()
     // IXWebSocket 在 Windows 需要初始化网络系统
     ix::initNetSystem();
 
+    // 服务地址可由第一个命令行参数覆盖，默认连本地 HTTP 服务。
+    // 例：voice_client ws://127.0.0.1:8000/ws/asr
     const std::string serverUrl =
-        "ws://127.0.0.1:8000/ws/asr";
+        (argc > 1) ? std::string(argv[1])
+                   : "ws://127.0.0.1:8000/ws/asr";
+
+    std::cout << "服务地址: " << serverUrl << std::endl;
+    if (serverUrl.rfind("wss://", 0) == 0)
+    {
+#ifndef IXWEBSOCKET_USE_TLS
+        std::cerr << "警告: 当前构建未启用 TLS，wss:// 可能无法连接；"
+                  << "请检查 CMake 的 USE_TLS 选项。" << std::endl;
+#endif
+    }
 
     ix::WebSocket webSocket;
 

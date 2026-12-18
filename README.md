@@ -107,10 +107,22 @@ cmake --build cpp/build
 
 运行后连续多轮对话：每轮按 Enter 结束录音，识别结果打印在终端后输入 `y` 继续、`n` 退出。`wav_info` 是读取 WAV 元数据的小工具，同样在 `cpp/` 下。
 
-> **注意端口**：C++ 客户端地址写死为 `ws://127.0.0.1:8000/ws/asr`，而一键脚本启动的是 HTTPS `8443`，两者不同。若要用 C++ 客户端，另起一个 HTTP 服务即可：
+服务地址可由第一个命令行参数覆盖，默认 `ws://127.0.0.1:8000/ws/asr`：
+
+```bash
+cpp/build/Release/voice_client.exe ws://127.0.0.1:8000/ws/asr
+```
+
+> **注意端口**：一键脚本启动的是 HTTPS `8443`，C++ 客户端默认连明文 `ws://...:8000`，两者不同。若要用 C++ 客户端，另起一个 HTTP 服务即可：
 > ```bash
 > uv run python scripts/start_server.py --http --port 8000
 > ```
+>
+> **`wss://` 状态**：客户端已能接受 `wss://` 地址，但 CMake 默认关闭了 IXWebSocket 的 TLS（避免额外链接 TLS 库）。如需启用，先装好 TLS 开发库再配置：
+> ```bash
+> cmake -S cpp -B cpp/build -A x64 -DUSE_TLS=ON -DUSE_MBED_TLS=ON   # 或 -DUSE_OPEN_SSL=ON
+> ```
+> 未启用 TLS 时传入 `wss://` 会打印警告。当前开发机上 CMake 找不到 MbedTLS/OpenSSL 开发库，故默认保持 OFF。
 
 VS Code 中 F5 可选 `Debug ASR server`（先启动）、`Debug voice_client` 等配置。
 
@@ -127,3 +139,56 @@ python -m voice_agent.cif_demo # CIF 示例
 ```
 
 生成的数据文件在 `data/`（已在 `.gitignore` 中排除，不纳入版本库）。
+
+## 工程化
+
+### 配置（环境变量）
+
+`server/config.py` 集中管理常量，均可用 `VOICE_AGENT_*` 环境变量覆盖，默认值与上述行为一致：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `VOICE_AGENT_ASR_MODEL` | `paraformer-zh` | FunASR 模型名 |
+| `VOICE_AGENT_ASR_DEVICE` | `cpu` | 推理设备 |
+| `VOICE_AGENT_SAMPLE_RATE` | `16000` | 采样率 |
+| `VOICE_AGENT_MAX_SESSION_SECONDS` | `60` | 单次录音上限（秒） |
+| `VOICE_AGENT_MAX_FILE_SIZE` | `20971520` | `/asr` 上传上限（字节） |
+| `VOICE_AGENT_TTS_VOICE` | `zh-CN-XiaoxiaoNeural` | 服务端 TTS 默认语音 |
+| `VOICE_AGENT_TTS_MAX_CHARS` | `1000` | TTS 文本上限 |
+| `VOICE_AGENT_HTTPS_PORT` | `8443` | HTTPS 端口（也用于二维码） |
+| `VOICE_AGENT_HTTP_PORT` | `8000` | `--http` 默认端口 |
+| `VOICE_AGENT_LAN_IP` | 自动探测 | 容器内无法探测宿主机 IP 时手动指定 |
+| `VOICE_AGENT_LOG_DIR` | `logs` | 日志目录 |
+| `VOICE_AGENT_LOG_MAX_BYTES` | `5242880` | 单日志轮转上限 |
+| `VOICE_AGENT_LOG_BACKUP_COUNT` | `3` | 保留日志份数 |
+
+示例：
+
+```bash
+VOICE_AGENT_TTS_VOICE=zh-CN-YunxiNeural uv run python scripts/start_server.py
+```
+
+### 日志落盘
+
+启动后自动写到 `logs/server.log`（`RotatingFileHandler` 轮转），uvicorn 与业务日志都会记录，控制台输出保持不变。`logs/` 已被忽略。
+
+### 单元测试
+
+```bash
+uv run pytest -q
+```
+
+测试用假的 `funasr` 模块与 mock 的 edge-tts，**不加载 990MB 模型也不联网**，覆盖配置覆盖、`_pcm_to_float32`、`/health`、`/lan-info`、`/tts` 参数校验与成功路径、`/tts/voices`、启动脚本的证书检查逻辑。
+
+### Docker
+
+```bash
+docker compose up --build
+```
+
+- 首次启动仍会下载约 990MB 模型，`modelscope` 缓存已挂卷，重建不重复下载
+- 证书与日志同样挂卷持久化
+- 容器里探测不到宿主机局域网 IP，需在 `.env` 或 compose 中设置 `VOICE_AGENT_LAN_IP`
+- 镜像含 torch(CPU)，体积约 2~3GB；若宿主 8443 已被本地服务占用，改 compose 的端口映射
+
+> Dockerfile / compose 已通过 `docker compose config` 校验；未执行实际镜像构建（体积大、耗时长）。

@@ -1,0 +1,26 @@
+services:
+  voice-agent:
+    build: .
+    image: voice-agent:local
+    container_name: voice-agent
+    ports:
+      # 宿主 8443 若已被本地服务占用，可改成 "9443:8443" 并同步 VOICE_AGENT_HTTPS_PORT
+      - "8443:8443"
+    environment:
+      # 容器里探测不到宿主机局域网 IP，需手动指定（换成你机器的实际 IP）
+      VOICE_AGENT_LAN_IP: ${VOICE_AGENT_LAN_IP:-192.168.3.48}
+      VOICE_AGENT_HTTPS_PORT: 8443
+      # VOICE_AGENT_TTS_VOICE: zh-CN-YunxiNeural
+      # VOICE_AGENT_LOG_DIR: /app/logs
+    volumes:
+      # FunASR 模型缓存：避免每次重建镜像重复下载约 990MB
+      - modelscope-cache:/root/.cache/modelscope
+      # 自签证书持久化，避免重启后手机要重新信任
+      - certs:/app/certs
+      - logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  modelscope-cache:
+  certs:
+  logs:

@@ -2,6 +2,7 @@
 import asyncio
 import io
 import json
+import logging
 import time
 from contextlib import asynccontextmanager
 
@@ -25,15 +26,21 @@ from starlette.websockets import WebSocketDisconnected
 import edge_tts
 
 from .asr_engine import asr_engine
+from . import config
+from .logging_config import setup_logging
 
-SAMPLE_RATE = 16000
-MAX_FILE_SIZE = 20 * 1024 * 1024
-# 一次录音会话最多 60 秒（16kHz / 16bit / 单声道）
-MAX_SESSION_BYTES = 60 * SAMPLE_RATE * 2
+logger = logging.getLogger(__name__)
+
+SAMPLE_RATE = config.SAMPLE_RATE
+MAX_FILE_SIZE = config.MAX_FILE_SIZE
+# 一次录音会话最多 N 秒（16kHz / 16bit / 单声道）
+MAX_SESSION_BYTES = config.MAX_SESSION_SECONDS * SAMPLE_RATE * 2
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    setup_logging()
+    logger.info('服务启动，加载 ASR 模型: %s (%s)', config.ASR_MODEL, config.ASR_DEVICE)
     # 服务启动时加载一次模型
     asr_engine.load()
 
@@ -41,6 +48,7 @@ async def lifespan(app: FastAPI):
 
     # 服务退出时释放 Python 引用
     asr_engine.model = None
+    logger.info('服务已停止')
 
 
 app = FastAPI(
@@ -94,14 +102,14 @@ def lan_info():
     """供页面生成手机扫码用的二维码：局域网地址 + HTTPS 端口。"""
     return {
         'lan_ip': _lan_ip(),
-        'https_port': 8443,
+        'https_port': config.HTTPS_PORT,
     }
 
 
 # 服务端 TTS：浏览器不支持 speechSynthesis 时的兜底（微信内置浏览器等）
 # edge-tts 调用微软在线语音，合成 MP3 后由前端 <audio> 播放，不依赖浏览器 API。
-DEFAULT_TTS_VOICE = 'zh-CN-XiaoxiaoNeural'
-MAX_TTS_CHARS = 1000
+DEFAULT_TTS_VOICE = config.TTS_VOICE
+MAX_TTS_CHARS = config.TTS_MAX_CHARS
 
 
 @app.post('/tts')
@@ -308,7 +316,7 @@ async def ws_asr(websocket: WebSocket):
     except (WebSocketDisconnect, WebSocketDisconnected):
         pass
     except Exception as e:
-        print("WebSocket error:", e)
+        logger.exception('WebSocket error: %s', e)
 
         try:
             await websocket.send_json({

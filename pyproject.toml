@@ -31,3 +31,13 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 # python 目录做完python的源码目录
 module-root = "python"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]

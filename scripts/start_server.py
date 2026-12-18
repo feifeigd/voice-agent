@@ -9,6 +9,7 @@
 """
 
 import argparse
+import os
 import socket
 import subprocess
 import sys
@@ -21,7 +22,13 @@ KEY_FILE = CERT_DIR / 'key.pem'
 
 
 def lan_ip() -> str:
-    """UDP connect 不真正发包，只用来选出通往外网的网卡地址。"""
+    """UDP connect 不真正发包，只用来选出通往外网的网卡地址。
+
+    容器里探测到的是容器内部 IP，可用 VOICE_AGENT_LAN_IP 指定宿主机局域网 IP。
+    """
+    override = os.getenv('VOICE_AGENT_LAN_IP')
+    if override:
+        return override
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(('8.8.8.8', 80))
@@ -80,24 +87,29 @@ def ensure_cert(ip: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description='启动 voice-agent 服务')
-    parser.add_argument('--port', type=int, default=8443, help='HTTPS 端口，默认 8443')
+    parser.add_argument('--port', type=int, default=None,
+                        help='HTTPS 端口，默认取 VOICE_AGENT_HTTPS_PORT 或 8443')
     parser.add_argument('--http', action='store_true', help='改用本地 HTTP（无证书）')
     args = parser.parse_args()
 
+    sys.path.insert(0, str(ROOT))
+    from server import config
+
+    port = args.port or (config.HTTP_PORT if args.http else config.HTTPS_PORT)
     ip = lan_ip()
     import uvicorn
 
     if args.http:
-        print(f'HTTP  本机: http://127.0.0.1:{args.port}/')
-        uvicorn.run('server.main:app', host='0.0.0.0', port=args.port)
+        print(f'HTTP  本机: http://127.0.0.1:{port}/')
+        uvicorn.run('server.main:app', host='0.0.0.0', port=port)
         return 0
 
     ensure_cert(ip)
-    print(f'HTTPS 本机: https://127.0.0.1:{args.port}/')
-    print(f'HTTPS 局域网(手机扫页面二维码): https://{ip}:{args.port}/')
+    print(f'HTTPS 本机: https://127.0.0.1:{port}/')
+    print(f'HTTPS 局域网(手机扫页面二维码): https://{ip}:{port}/')
     print('首次访问自签证书会有安全提示，选择「继续访问」即可。')
     uvicorn.run(
-        'server.main:app', host='0.0.0.0', port=args.port,
+        'server.main:app', host='0.0.0.0', port=port,
         ssl_certfile=str(CERT_FILE), ssl_keyfile=str(KEY_FILE),
     )
     return 0

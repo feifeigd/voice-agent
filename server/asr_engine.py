@@ -1,8 +1,13 @@
 
+import logging
 import threading
 
 import numpy as np
 from funasr import AutoModel
+
+from . import config
+
+logger = logging.getLogger(__name__)
 
 
 class ASREngine:
@@ -12,16 +17,16 @@ class ASREngine:
         self.lock = threading.Lock()
 
     def load(self):
-        print('Loading Paraformer model...')
+        logger.info('Loading ASR model: %s (device=%s)', config.ASR_MODEL, config.ASR_DEVICE)
 
         self.model = AutoModel(
-            model='paraformer-zh',
-            device='cpu',
+            model=config.ASR_MODEL,
+            device=config.ASR_DEVICE,
             disable_update=True,
             trust_remote_code=False,
         )
 
-        print('Paraformer model loaded.')
+        logger.info('ASR model loaded.')
 
     def transcribe(self, audio: np.ndarray):
         if self.model is None:

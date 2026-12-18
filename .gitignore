@@ -86,3 +86,9 @@ certs/
 
 # 生成的音频/图像数据（约定不纳入版本库）
 data/
+
+# 运行日志（轮转落盘）
+logs/
+logs-test/
+.pytest_cache/
+pytest-of-Administrator/
