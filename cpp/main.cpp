@@ -11,6 +11,17 @@
 #include <cstdint>
 #include <cstring>
 
+#ifdef _WIN32
+// 先于 miniaudio.h 引入 winsock2，避免 windows.h 先拉入旧版 winsock 导致重定义
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <winsock2.h>
+#endif
+
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
@@ -166,7 +177,7 @@ int main()
     // 等待连接成功
     for (int i = 0; i < 100; ++i)
     {
-        if (webSocket.isConnected())
+        if ((webSocket.getReadyState() == ix::ReadyState::Open))
             break;
 
         std::this_thread::sleep_for(
@@ -174,7 +185,7 @@ int main()
         );
     }
 
-    if (!webSocket.isConnected())
+    if (!(webSocket.getReadyState() == ix::ReadyState::Open))
     {
         std::cerr << "WebSocket connection failed."
                   << std::endl;

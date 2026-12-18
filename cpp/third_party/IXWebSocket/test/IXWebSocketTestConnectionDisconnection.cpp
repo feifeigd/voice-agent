@@ -4,34 +4,26 @@
  *  Copyright (c) 2017 Machine Zone. All rights reserved.
  */
 
-#include <iostream>
-#include <sstream>
-#include <set>
-#include <ixwebsocket/IXWebSocket.h>
 #include "IXTest.h"
-
-#include "catch.hpp"
+#include <catch_amalgamated.hpp>
+#include <iostream>
+#include <ixwebsocket/IXWebSocket.h>
+#include <set>
+#include <sstream>
 
 using namespace ix;
 
 namespace
 {
-    const std::string WEBSOCKET_DOT_ORG_URL("wss://echo.websocket.org");
-    const std::string GOOGLE_URL("wss://google.com");
-    const std::string UNKNOWN_URL("wss://asdcasdcaasdcasdcasdcasdcasdcasdcasassdd.com");
-}
-
-namespace
-{
     class IXWebSocketTestConnectionDisconnection
     {
-        public:
-            IXWebSocketTestConnectionDisconnection();
-            void start(const std::string& url);
-            void stop();
+    public:
+        IXWebSocketTestConnectionDisconnection();
+        void start(const std::string& url);
+        void stop();
 
-        private:
-            ix::WebSocket _webSocket;
+    private:
+        ix::WebSocket _webSocket;
     };
 
     IXWebSocketTestConnectionDisconnection::IXWebSocketTestConnectionDisconnection()
@@ -52,37 +44,38 @@ namespace
         log(std::string("Connecting to url: ") + url);
 
         _webSocket.setOnMessageCallback(
-            [](ix::WebSocketMessageType messageType,
-               const std::string& str,
-               size_t wireSize,
-               const ix::WebSocketErrorInfo& error,
-               const ix::WebSocketOpenInfo& openInfo,
-               const ix::WebSocketCloseInfo& closeInfo)
+            [](const ix::WebSocketMessagePtr& msg)
             {
                 std::stringstream ss;
-                if (messageType == ix::WebSocket_MessageType_Open)
+                if (msg->type == ix::WebSocketMessageType::Open)
                 {
-                    log("cmd_websocket_satori_chat: connected !");
+                    log("TestConnectionDisconnection: connected !");
                 }
-                else if (messageType == ix::WebSocket_MessageType_Close)
+                else if (msg->type == ix::WebSocketMessageType::Close)
                 {
-                    log("cmd_websocket_satori_chat: disconnected !");
+                    log("TestConnectionDisconnection: disconnected !");
                 }
-                else if (messageType == ix::WebSocket_MessageType_Error)
+                else if (msg->type == ix::WebSocketMessageType::Error)
                 {
-                    log("cmd_websocket_satori_chat: Error!");
+                    ss << "TestConnectionDisconnection: Error! ";
+                    ss << msg->errorInfo.reason;
+                    log(ss.str());
                 }
-                else if (messageType == ix::WebSocket_MessageType_Message)
+                else if (msg->type == ix::WebSocketMessageType::Message)
                 {
-                    log("cmd_websocket_satori_chat: received message.!");
+                    log("TestConnectionDisconnection: received message.!");
                 }
-                else if (messageType == ix::WebSocket_MessageType_Ping)
+                else if (msg->type == ix::WebSocketMessageType::Ping)
                 {
-                    log("cmd_websocket_satori_chat: received ping message.!");
+                    log("TestConnectionDisconnection: received ping message.!");
                 }
-                else if (messageType == ix::WebSocket_MessageType_Pong)
+                else if (msg->type == ix::WebSocketMessageType::Pong)
                 {
-                    log("cmd_websocket_satori_chat: received pong message.!");
+                    log("TestConnectionDisconnection: received pong message.!");
+                }
+                else if (msg->type == ix::WebSocketMessageType::Fragment)
+                {
+                    log("TestConnectionDisconnection: received fragment.!");
                 }
                 else
                 {
@@ -90,39 +83,80 @@ namespace
                 }
             });
 
+        _webSocket.enableAutomaticReconnection();
+        REQUIRE(_webSocket.isAutomaticReconnectionEnabled() == true);
+
+        _webSocket.disableAutomaticReconnection();
+        REQUIRE(_webSocket.isAutomaticReconnectionEnabled() == false);
+
         // Start the connection
         _webSocket.start();
     }
-}
+} // namespace
 
 //
 // We try to connect to different servers, and make sure there are no crashes.
-// FIXME: We could do more checks (make sure that we were not able to connect to unknown servers, etc...)
+// FIXME: We could do more checks (make sure that we were not able to connect to unknown servers,
+// etc...)
 //
 TEST_CASE("websocket_connections", "[websocket]")
 {
     SECTION("Try to connect to invalid servers.")
     {
-        IXWebSocketTestConnectionDisconnection chatA;
+        IXWebSocketTestConnectionDisconnection test;
 
-        chatA.start(GOOGLE_URL);
+        test.start("ws://127.0.0.1:" + std::to_string(getFreePort()) + "/");
         ix::msleep(1000);
-        chatA.stop();
+        test.stop();
 
-        chatA.start(UNKNOWN_URL);
+        test.start("ws:///");
         ix::msleep(1000);
-        chatA.stop();
+        test.stop();
     }
 
-    SECTION("Try to connect and disconnect with different timing.")
+    SECTION("Try to connect and disconnect with different timing, not enough time to succesfully "
+            "connect")
     {
-        IXWebSocketTestConnectionDisconnection chatA;
+        ix::WebSocketServer server(getFreePort(), "127.0.0.1");
+        REQUIRE(startWebSocketEchoServer(server));
+        const std::string url("ws://127.0.0.1:" + std::to_string(server.getPort()) + "/");
+        IXWebSocketTestConnectionDisconnection test;
+        log(std::string("50 Runs"));
+
         for (int i = 0; i < 50; ++i)
         {
             log(std::string("Run: ") + std::to_string(i));
-            chatA.start(WEBSOCKET_DOT_ORG_URL);
+            test.start(url);
+
+            log(std::string("Sleeping"));
             ix::msleep(i);
-            chatA.stop();
+
+            log(std::string("Stopping"));
+            test.stop();
+        }
+    }
+
+    // This test breaks on travis CI - Ubuntu Xenial + gcc + tsan
+    // We should fix this.
+    SECTION("Try to connect and disconnect with different timing, from not enough time to "
+            "successfull connect")
+    {
+        ix::WebSocketServer server(getFreePort(), "127.0.0.1");
+        REQUIRE(startWebSocketEchoServer(server));
+        const std::string url("ws://127.0.0.1:" + std::to_string(server.getPort()) + "/");
+        IXWebSocketTestConnectionDisconnection test;
+        log(std::string("20 Runs"));
+
+        for (int i = 0; i < 20; ++i)
+        {
+            log(std::string("Run: ") + std::to_string(i));
+            test.start(url);
+
+            log(std::string("Sleeping"));
+            ix::msleep(i * 50);
+
+            log(std::string("Stopping"));
+            test.stop();
         }
     }
 }

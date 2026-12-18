@@ -7,39 +7,22 @@
 #pragma once
 
 #include "IXCancellationRequest.h"
-
-#include <string>
+#include "IXStrCaseCompare.h"
 #include <map>
 #include <memory>
-#include <algorithm>
+#include <string>
 
 namespace ix
 {
     class Socket;
 
-    struct CaseInsensitiveLess
-    {
-        // Case Insensitive compare_less binary function
-        struct NocaseCompare
-        {
-            bool operator() (const unsigned char& c1, const unsigned char& c2) const
-            {
-                return std::tolower(c1) < std::tolower(c2);
-            }
-        };
-
-        bool operator() (const std::string & s1, const std::string & s2) const
-        {
-            return std::lexicographical_compare
-                (s1.begin(), s1.end(),   // source range
-                 s2.begin(), s2.end(),   // dest range
-                 NocaseCompare());  // comparison
-        }
-    };
-
     using WebSocketHttpHeaders = std::map<std::string, std::string, CaseInsensitiveLess>;
 
+    // Match a comma-separated header token, ignoring case and surrounding whitespace.
+    bool hasHttpHeaderToken(const WebSocketHttpHeaders& headers,
+                            const std::string& name,
+                            const std::string& token);
+
     std::pair<bool, WebSocketHttpHeaders> parseHttpHeaders(
-        std::shared_ptr<Socket> socket,
-        const CancellationRequest& isCancellationRequested);
-}
+        std::unique_ptr<Socket>& socket, const CancellationRequest& isCancellationRequested);
+} // namespace ix

@@ -4,63 +4,63 @@
  *  Copyright (c) 2018 Machine Zone, Inc. All rights reserved.
  *
  *  Resolve a hostname+port to a struct addrinfo obtained with getaddrinfo
- *  Does this in a background thread so that it can be cancelled, since
+ *  Numeric addresses resolve inline. Hostnames normally use a cancellable worker, since
  *  getaddrinfo is a blocking call, and we don't want to block the main thread on Mobile.
  */
 
 #pragma once
 
 #include "IXCancellationRequest.h"
-
-#include <string>
-#include <thread>
+#include "IXWebSocketExport.h"
 #include <atomic>
-#include <condition_variable>
+#include <cstdint>
+#include <memory>
+#include <mutex>
 #include <set>
+#include <string>
 
 struct addrinfo;
 
 namespace ix
 {
-    class DNSLookup {
+    class DNSLookup : public std::enable_shared_from_this<DNSLookup>
+    {
     public:
-        DNSLookup(const std::string& hostname,
-                  int port,
-                  int64_t wait = DNSLookup::kDefaultWait);
-        ~DNSLookup();
+        using AddrInfoPtr = std::shared_ptr<addrinfo>;
+        DNSLookup(const std::string& hostname, int port, int64_t wait = DNSLookup::kDefaultWait);
+        ~DNSLookup() = default;
 
-        struct addrinfo* resolve(std::string& errMsg,
-                                 const CancellationRequest& isCancellationRequested,
-                                 bool blocking = false);
+        AddrInfoPtr resolve(std::string& errMsg,
+                            const CancellationRequest& isCancellationRequested,
+                            bool cancellable = true);
 
     private:
-        struct addrinfo* resolveAsync(std::string& errMsg,
-                                      const CancellationRequest& isCancellationRequested);
-        struct addrinfo* resolveBlocking(std::string& errMsg,
+        AddrInfoPtr resolveCancellable(std::string& errMsg,
+                                       const CancellationRequest& isCancellationRequested);
+        AddrInfoPtr resolveUnCancellable(std::string& errMsg,
                                          const CancellationRequest& isCancellationRequested);
 
-        static struct addrinfo* getAddrInfo(const std::string& hostname,
-                                            int port,
-                                            std::string& errMsg);
+        static AddrInfoPtr getAddrInfo(const std::string& hostname, int port, std::string& errMsg);
 
-        void run(uint64_t id, const std::string& hostname, int port); // thread runner
+        static void run(std::weak_ptr<DNSLookup> self, std::string hostname, int port);
+
+        void setErrMsg(const std::string& errMsg);
+        const std::string& getErrMsg();
+
+        void setRes(AddrInfoPtr addr);
+        AddrInfoPtr getRes();
 
         std::string _hostname;
         int _port;
         int64_t _wait;
+        IXWEBSOCKET_EXPORT const static int64_t kDefaultWait;
+
+        AddrInfoPtr _res;
+        std::mutex _resMutex;
+
         std::string _errMsg;
-        struct addrinfo* _res;
+        std::mutex _errMsgMutex;
 
         std::atomic<bool> _done;
-        std::thread _thread;
-        std::condition_variable _condition;
-        std::mutex _conditionVariableMutex;
-
-        uint64_t _id;
-        static std::atomic<uint64_t> _nextId;
-        static std::set<uint64_t> _activeJobs;
-        static std::mutex _activeJobsMutex;
-
-        const static int64_t kDefaultWait;
     };
-}
+} // namespace ix

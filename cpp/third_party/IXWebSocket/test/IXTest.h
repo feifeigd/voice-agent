@@ -6,11 +6,15 @@
 
 #pragma once
 
+#include <common/IXLog.h>
+#include <iostream>
+#include <ixwebsocket/IXGetFreePort.h>
+#include <ixwebsocket/IXSocketTLSOptions.h>
+#include <ixwebsocket/IXWebSocketServer.h>
+#include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
-#include <sstream>
-#include <iostream>
-#include <mutex>
 
 namespace ix
 {
@@ -24,34 +28,30 @@ namespace ix
     void setupWebSocketTrafficTrackerCallback();
     void reportWebSocketTraffic();
 
-    struct Logger
+    struct TLogger
     {
-        public:
-            Logger& operator<<(const std::string& msg)
-            {
-                std::lock_guard<std::mutex> lock(_mutex);
+    public:
+        template<typename T>
+        TLogger& operator<<(T const& obj)
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
 
-                std::cerr << msg;
-                std::cerr << std::endl;
-                return *this;
-            }
+            std::stringstream ss;
+            ss << obj;
+            logInfo(ss.str());
+            return *this;
+        }
 
-            template <typename T>
-            Logger& operator<<(T const& obj)
-            {
-                std::lock_guard<std::mutex> lock(_mutex);
-
-                std::cerr << obj;
-                std::cerr << std::endl;
-                return *this;
-            }
-
-        private:
-            static std::mutex _mutex;
+    private:
+        static std::mutex _mutex;
     };
 
     void log(const std::string& msg);
 
-    bool computeFreePorts(int count);
-    int getFreePort();
-}
+    bool startWebSocketEchoServer(ix::WebSocketServer& server);
+
+    SocketTLSOptions makeClientTLSOptions();
+    SocketTLSOptions makeServerTLSOptions(bool preferTLS);
+    std::string getHttpScheme();
+    std::string getWsScheme(bool preferTLS);
+} // namespace ix

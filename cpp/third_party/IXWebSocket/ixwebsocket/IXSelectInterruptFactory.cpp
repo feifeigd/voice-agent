@@ -6,20 +6,21 @@
 
 #include "IXSelectInterruptFactory.h"
 
-#if defined(__linux__) || defined(__APPLE__)
-# include <ixwebsocket/IXSelectInterruptPipe.h>
+#include "IXUniquePtr.h"
+#if _WIN32
+#include "IXSelectInterruptEvent.h"
 #else
-# include <ixwebsocket/IXSelectInterrupt.h>
+#include "IXSelectInterruptPipe.h"
 #endif
 
 namespace ix
 {
-    std::shared_ptr<SelectInterrupt> createSelectInterrupt()
+    SelectInterruptPtr createSelectInterrupt()
     {
-#if defined(__linux__) || defined(__APPLE__)
-        return std::make_shared<SelectInterruptPipe>();
+#ifdef _WIN32
+        return ix::make_unique<SelectInterruptEvent>();
 #else
-        return std::make_shared<SelectInterrupt>();
+        return ix::make_unique<SelectInterruptPipe>();
 #endif
     }
-}
+} // namespace ix

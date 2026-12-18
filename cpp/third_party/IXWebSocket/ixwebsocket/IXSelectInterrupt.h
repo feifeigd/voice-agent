@@ -6,12 +6,15 @@
 
 #pragma once
 
-#include <stdint.h>
+#include "IXWebSocketExport.h"
+#include <cstdint>
+#include <memory>
 #include <string>
 
 namespace ix
 {
-    class SelectInterrupt {
+    class SelectInterrupt
+    {
     public:
         SelectInterrupt();
         virtual ~SelectInterrupt();
@@ -22,7 +25,12 @@ namespace ix
         virtual bool clear();
         virtual uint64_t read();
         virtual int getFd() const;
+        virtual void* getEvent() const;
+
+        // Used as special codes for pipe communication
+        IXWEBSOCKET_EXPORT static const uint64_t kSendRequest;
+        IXWEBSOCKET_EXPORT static const uint64_t kCloseRequest;
     };
-}
 
-
+    using SelectInterruptPtr = std::unique_ptr<SelectInterrupt>;
+} // namespace ix

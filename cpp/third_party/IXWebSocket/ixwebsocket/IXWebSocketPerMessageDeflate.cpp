@@ -41,19 +41,23 @@
  *  - Added more documentation.
  *
  *  Per message Deflate RFC: https://tools.ietf.org/html/rfc7692
- *  Chrome websocket -> https://github.com/chromium/chromium/tree/2ca8c5037021c9d2ecc00b787d58a31ed8fc8bcb/net/websockets
+ *  Chrome websocket ->
+ * https://github.com/chromium/chromium/tree/2ca8c5037021c9d2ecc00b787d58a31ed8fc8bcb/net/websockets
  *
  */
 
 #include "IXWebSocketPerMessageDeflate.h"
-#include "IXWebSocketPerMessageDeflateOptions.h"
+
+#include "IXUniquePtr.h"
 #include "IXWebSocketPerMessageDeflateCodec.h"
+#include "IXWebSocketPerMessageDeflateOptions.h"
+#include <cstdint>
 
 namespace ix
 {
-    WebSocketPerMessageDeflate::WebSocketPerMessageDeflate() :
-        _compressor(std::make_unique<WebSocketPerMessageDeflateCompressor>()),
-        _decompressor(std::make_unique<WebSocketPerMessageDeflateDecompressor>())
+    WebSocketPerMessageDeflate::WebSocketPerMessageDeflate()
+        : _compressor(ix::make_unique<WebSocketPerMessageDeflateCompressor>())
+        , _decompressor(ix::make_unique<WebSocketPerMessageDeflateDecompressor>())
     {
         ;
     }
@@ -63,28 +67,43 @@ namespace ix
         ;
     }
 
-    bool WebSocketPerMessageDeflate::init(const WebSocketPerMessageDeflateOptions& perMessageDeflateOptions)
+    bool WebSocketPerMessageDeflate::init(const WebSocketPerMessageDeflateOptions& options)
     {
-        bool clientNoContextTakeover =
-            perMessageDeflateOptions.getClientNoContextTakeover();
-
-        uint8_t deflateBits = perMessageDeflateOptions.getClientMaxWindowBits();
-        uint8_t inflateBits = perMessageDeflateOptions.getServerMaxWindowBits();
-
-        return _compressor->init(deflateBits, clientNoContextTakeover) &&
-               _decompressor->init(inflateBits, clientNoContextTakeover);
+        return init(options, false);
     }
 
-    bool WebSocketPerMessageDeflate::compress(const std::string& in,
-                                              std::string& out)
+    bool WebSocketPerMessageDeflate::init(const WebSocketPerMessageDeflateOptions& options,
+                                          bool isServer)
+    {
+        const uint8_t deflateBits =
+            isServer ? options.getServerMaxWindowBits() : options.getClientMaxWindowBits();
+        const uint8_t inflateBits =
+            isServer ? options.getClientMaxWindowBits() : options.getServerMaxWindowBits();
+        const bool noContextTakeover =
+            isServer ? options.getServerNoContextTakeover() : options.getClientNoContextTakeover();
+
+        const bool peerNoContextTakeover =
+            isServer ? options.getClientNoContextTakeover() : options.getServerNoContextTakeover();
+        return _compressor->init(deflateBits, noContextTakeover) &&
+               _decompressor->init(inflateBits, peerNoContextTakeover);
+    }
+
+    bool WebSocketPerMessageDeflate::compress(const IXWebSocketSendData& in, std::string& out)
+    {
+        return _compressor->compress(in, out);
+    }
+
+    bool WebSocketPerMessageDeflate::compress(const std::string& in, std::string& out)
     {
         return _compressor->compress(in, out);
     }
 
     bool WebSocketPerMessageDeflate::decompress(const std::string& in,
-                                                std::string &out)
+                                                std::string& out,
+                                                uint64_t maxOutputSize,
+                                                bool* limitExceeded)
     {
-        return _decompressor->decompress(in, out);
+        return _decompressor->decompress(in, out, maxOutputSize, limitExceeded);
     }
 
-}
+} // namespace ix

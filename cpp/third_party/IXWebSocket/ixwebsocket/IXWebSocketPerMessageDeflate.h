@@ -34,8 +34,10 @@
 
 #pragma once
 
-#include <string>
+#include "IXWebSocketSendData.h"
+#include <cstdint>
 #include <memory>
+#include <string>
 
 namespace ix
 {
@@ -50,11 +52,18 @@ namespace ix
         ~WebSocketPerMessageDeflate();
 
         bool init(const WebSocketPerMessageDeflateOptions& perMessageDeflateOptions);
+        bool init(const WebSocketPerMessageDeflateOptions& perMessageDeflateOptions, bool isServer);
+        bool compress(const IXWebSocketSendData& in, std::string& out);
         bool compress(const std::string& in, std::string& out);
-        bool decompress(const std::string& in, std::string& out);
+        bool decompress(const std::string& in,
+                        std::string& out,
+                        uint64_t maxOutputSize = 0,
+                        bool* limitExceeded = nullptr);
 
     private:
         std::unique_ptr<WebSocketPerMessageDeflateCompressor> _compressor;
         std::unique_ptr<WebSocketPerMessageDeflateDecompressor> _decompressor;
     };
-}
+
+    using WebSocketPerMessageDeflatePtr = std::unique_ptr<WebSocketPerMessageDeflate>;
+} // namespace ix

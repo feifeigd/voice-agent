@@ -20,6 +20,8 @@ Subcommands:
   broadcast_server            Broadcasting server
   ping                        Ping pong
   curl                        HTTP Client
+  redis_publish               Redis publisher
+  redis_subscribe             Redis subscriber
 ```
 
 ## file transfer
@@ -29,11 +31,16 @@ Subcommands:
 ws transfer # running on port 8080.
 
 # Start receiver first
-ws receive ws://localhost:8080 
+ws receive ws://localhost:8080
 
 # Then send a file. File will be received and written to disk by the receiver process
 ws send ws://localhost:8080 /file/to/path
 ```
+
+The sender, the receiver and the chat mode exchange messages in a simple text
+format (one `<name> <hex encoded value>` field per line, see `common/IXPdu.h`),
+which replaced the msgpack based one used up to version 12.0.1. A ws built from
+this revision cannot talk to an older one.
 
 ## curl
 

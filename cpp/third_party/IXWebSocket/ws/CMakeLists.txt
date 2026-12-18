@@ -3,40 +3,24 @@
 # Copyright (c) 2019 Machine Zone, Inc. All rights reserved.
 #
 
-cmake_minimum_required (VERSION 3.15)
+cmake_minimum_required (VERSION 3.14)
 project (ws)
-
-# There's -Weverything too for clang
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -pedantic")
-
-set (CMAKE_CXX_STANDARD 14)
 
 option(USE_TLS "Add TLS support" ON)
 
 include_directories(ws .)
 include_directories(ws ..)
-include_directories(ws ../third_party)
 
-add_executable(ws 
-  ../third_party/msgpack11/msgpack11.cpp
-  ixcrypto/IXBase64.cpp
-  ixcrypto/IXHash.cpp
-  ixcrypto/IXUuid.cpp
-
-  ws_http_client.cpp
-  ws_ping_pong.cpp
-  ws_broadcast_server.cpp
-  ws_echo_server.cpp
-  ws_chat.cpp
-  ws_connect.cpp
-  ws_transfer.cpp
-  ws_send.cpp
-  ws_receive.cpp
+add_executable(ws
   ws.cpp)
 
-if (APPLE AND USE_TLS)
-    target_link_libraries(ws "-framework foundation" "-framework security")
-endif()
+target_compile_options(ws PRIVATE ${IXWEBSOCKET_WARNING_FLAGS})
 
+# CLI11 is vendored as a single header in third_party, and included as a system
+# header so that its warnings do not show up in our builds
+target_include_directories(ws SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
+
+# library with the most dependencies come first
 target_link_libraries(ws ixwebsocket)
+
 install(TARGETS ws RUNTIME DESTINATION bin)

@@ -8,6 +8,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # 客户端连的是明文 ws://，关闭 IXWebSocket 的 TLS（否则需额外链接 OpenSSL/SChannel）
 set(USE_TLS OFF CACHE BOOL "" FORCE)
+# 不需要 permessage-deflate 压缩（否则要求系统安装 zlib）
+set(USE_ZLIB OFF CACHE BOOL "" FORCE)
+# 不构建 IXWebSocket 自带的示例程序与测试
+set(USE_WS OFF CACHE BOOL "" FORCE)
+set(USE_TEST OFF CACHE BOOL "" FORCE)
 
 add_subdirectory(
     third_party/IXWebSocket
@@ -19,7 +24,7 @@ add_executable(voice_client
 )
 target_include_directories(voice_client PRIVATE
     third_party/miniaudio
-    third_party/IXWebSocket/third_party
+    third_party
 )
 
 target_link_libraries(voice_client PRIVATE
@@ -44,7 +49,10 @@ set_target_properties(wav_info PROPERTIES
 )
 
 if(MSVC)
-    target_compile_options(wav_info PRIVATE /W4)
+    # 源码含中文注释/字符串，按 UTF-8 解析，避免代码页 936 下乱码
+    target_compile_options(voice_client PRIVATE /utf-8)
+    target_compile_options(wav_info PRIVATE /W4 /utf-8)
 else()
+    target_compile_options(voice_client PRIVATE -Wall -Wextra)
     target_compile_options(wav_info PRIVATE -Wall -Wextra -Wpedantic)
 endif()
