@@ -20,6 +20,7 @@
 #    define NOMINMAX
 #  endif
 #  include <winsock2.h>
+#  include <windows.h>   // SetConsoleOutputCP / CP_UTF8
 #endif
 
 #define MINIAUDIO_IMPLEMENTATION
@@ -34,6 +35,10 @@ constexpr ma_uint32 SAMPLE_RATE = 16000; // 采样率
 constexpr ma_uint32 CHANNELS = 1; // 声道数
 
 constexpr size_t MAX_QUEUE_SIZE = 100;
+
+// 服务端识别结果由 WebSocket 回调线程异步打印，
+// 主线程用该标志等待结果打印完再进入下一轮
+std::atomic<bool> g_result_ready{false};
 
 
 struct AudioQueue
@@ -97,6 +102,12 @@ void audio_callback(
 
 int main()
 {
+#ifdef _WIN32
+    // 服务端回传的识别结果是 UTF-8；把控制台输出切到 UTF-8，
+    // 否则中文会按系统默认代码页(GBK)解读而乱码
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+
     // IXWebSocket 在 Windows 需要初始化网络系统
     ix::initNetSystem();
 
@@ -150,12 +161,14 @@ int main()
                               << "  ("
                               << data.value("duration", 0.0)
                               << "s)" << std::endl;
+                    g_result_ready.store(true);
                 }
                 else if (type == "error")
                 {
                     std::cerr << "[Server error] "
                               << data.value("message", std::string())
                               << std::endl;
+                    g_result_ready.store(true);
                 }
                 else
                 {
@@ -197,12 +210,9 @@ int main()
 
     std::cout << "WebSocket connected." << std::endl;
 
-    // 通知服务端开始一次录音会话
-    webSocket.send(R"({"type":"start"})");
-
     AudioQueue audioQueue;
 
-    // 配置麦克风
+    // 配置麦克风（整个进程只初始化一次，多轮复用同一个设备）
     ma_device_config config =
         ma_device_config_init(
             ma_device_type_capture
@@ -233,63 +243,131 @@ int main()
         return 1;
     }
 
-    result = ma_device_start(&device);
+    int round = 0;
 
-    if (result != MA_SUCCESS)
+    // 每轮：start → 录音 → end → 等结果 → 询问是否再来一次
+    while (true)
     {
-        std::cerr << "Microphone start failed: "
-                  << result << std::endl;
+        ++round;
 
-        ma_device_uninit(&device);
-        webSocket.stop();
-        ix::uninitNetSystem();
-        return 1;
-    }
-
-    std::cout << "Recording... Press Enter to stop."
-              << std::endl;
-
-    std::atomic<bool> recording{true};
-
-    // 单独线程等待用户按 Enter
-    std::thread inputThread([&recording]()
-    {
-        std::cin.get();
-        recording.store(false);
-    });
-
-    // 网络线程：从队列取 PCM 并发送
-    while (recording.load())
-    {
-        std::vector<uint8_t> chunk;
-
+        // 清空上一轮残留的音频与统计
         {
-            std::unique_lock<std::mutex> lock(
+            std::lock_guard<std::mutex> lock(
                 audioQueue.mutex
             );
+            audioQueue.queue.clear();
+        }
+        audioQueue.dropped.store(0);
+        g_result_ready.store(false);
 
-            audioQueue.cv.wait_for(
-                lock,
-                std::chrono::milliseconds(50),
-                [&]()
-                {
-                    return !audioQueue.queue.empty()
-                        || !recording.load();
-                }
-            );
+        // 通知服务端开始本轮录音会话
+        webSocket.send(R"({"type":"start"})");
 
-            if (!audioQueue.queue.empty())
+        result = ma_device_start(&device);
+
+        if (result != MA_SUCCESS)
+        {
+            std::cerr << "Microphone start failed: "
+                      << result << std::endl;
+            break;
+        }
+
+        std::cout << "\n=== Round " << round
+                  << " === Recording... Press Enter to stop."
+                  << std::endl;
+
+        std::atomic<bool> recording{true};
+
+        // 单独线程等待用户按 Enter 停止本轮录音
+        // 用 getline 一次读完一行，避免残留字符影响下一轮的 y/n 输入
+        std::thread inputThread([&recording]()
+        {
+            std::string line;
+            std::getline(std::cin, line);
+            recording.store(false);
+        });
+
+        // 网络线程：从队列取 PCM 并发送
+        bool sendFailed = false;
+
+        while (recording.load())
+        {
+            std::vector<uint8_t> chunk;
+
             {
+                std::unique_lock<std::mutex> lock(
+                    audioQueue.mutex
+                );
+
+                audioQueue.cv.wait_for(
+                    lock,
+                    std::chrono::milliseconds(50),
+                    [&]()
+                    {
+                        return !audioQueue.queue.empty()
+                            || !recording.load();
+                    }
+                );
+
+                if (!audioQueue.queue.empty())
+                {
+                    chunk = std::move(
+                        audioQueue.queue.front()
+                    );
+
+                    audioQueue.queue.pop_front();
+                }
+            }
+
+            if (!chunk.empty())
+            {
+                std::string binaryData(
+                    reinterpret_cast<const char*>(
+                        chunk.data()
+                    ),
+                    chunk.size()
+                );
+
+                auto sendResult =
+                    webSocket.sendBinary(binaryData);
+
+                if (!sendResult.success)
+                {
+                    std::cerr << "WebSocket send failed."
+                              << std::endl;
+                    sendFailed = true;
+                    recording.store(false);
+                    break;
+                }
+            }
+        }
+
+        // 停止采集，确保不再产生新数据
+        ma_device_stop(&device);
+
+        if (inputThread.joinable())
+            inputThread.join();
+
+        // 发送剩余队列数据
+        while (true)
+        {
+            std::vector<uint8_t> chunk;
+
+            {
+                std::lock_guard<std::mutex> lock(
+                    audioQueue.mutex
+                );
+
+                if (audioQueue.queue.empty())
+                    break;
+
                 chunk = std::move(
                     audioQueue.queue.front()
                 );
 
                 audioQueue.queue.pop_front();
             }
-        }
 
-        if (!chunk.empty())
-        {
             std::string binaryData(
                 reinterpret_cast<const char*>(
                     chunk.data()
@@ -297,72 +375,49 @@ int main()
                 chunk.size()
             );
 
-            auto sendResult =
-                webSocket.sendBinary(binaryData);
-
-            if (!sendResult.success)
-            {
-                std::cerr << "WebSocket send failed."
-                          << std::endl;
-                break;
-            }
+            webSocket.sendBinary(binaryData);
         }
-    }
 
-    // 停止采集，确保不再产生新数据
-    ma_device_stop(&device);
-    ma_device_uninit(&device);
+        std::cout << "Recording stopped. Dropped chunks: "
+                  << audioQueue.dropped.load()
+                  << std::endl;
 
-    // 发送剩余队列数据
-    while (true)
-    {
-        std::vector<uint8_t> chunk;
+        if (sendFailed)
+            break;
 
+        // 通知服务端：本轮录音结束
+        webSocket.send(R"({"type":"end"})");
+
+        // 等待服务端识别结果由回调线程打印出来（最多 30 秒）
+        for (int i = 0; i < 3000 && !g_result_ready.load(); ++i)
         {
-            std::lock_guard<std::mutex> lock(
-                audioQueue.mutex
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(10)
             );
-
-            if (audioQueue.queue.empty())
-                break;
-
-            chunk = std::move(
-                audioQueue.queue.front()
-            );
-
-            audioQueue.queue.pop_front();
         }
 
-        std::string binaryData(
-            reinterpret_cast<const char*>(
-                chunk.data()
-            ),
-            chunk.size()
-        );
+        if (!g_result_ready.load())
+            std::cerr << "[Timeout] No result from server."
+                      << std::endl;
 
-        webSocket.sendBinary(binaryData);
+        // 询问是否继续下一轮
+        std::cout << "\nRecord again? (y/n, default n): ";
+
+        std::string answer;
+        std::getline(std::cin, answer);
+
+        if (answer.empty()
+            || (answer[0] != 'y' && answer[0] != 'Y'))
+            break;
     }
 
-    // 通知服务端：本次录音结束
-    webSocket.send(R"({"type":"end"})");
-
-    std::cout << "Recording stopped." << std::endl;
-
-    std::cout << "Dropped audio chunks: "
-              << audioQueue.dropped.load()
-              << std::endl;
-
-    if (inputThread.joinable())
-        inputThread.join();
-
-    std::cout << "Press Enter to exit..." << std::endl;
-
-    // 等待服务端最终识别结果
-    std::cin.get();
+    ma_device_uninit(&device);
 
     webSocket.stop();
 
     ix::uninitNetSystem();
+
+    std::cout << "Bye." << std::endl;
 
     return 0;
 }
